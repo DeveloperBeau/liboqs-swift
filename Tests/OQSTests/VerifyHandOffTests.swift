@@ -38,7 +38,8 @@ private final class HandOffRecorder {
         { [self] buf in
             let isCaller = buf.baseAddress != nil && buf.baseAddress == callerBase
             var snapshot: [UInt8]?
-            if !isCaller, let base = buf.baseAddress {
+            // An empty slice hands over a dangling pointer, so it is never read.
+            if !isCaller, buf.count > 0, let base = buf.baseAddress {
                 // The helper owns this buffer and it holds fullLength bytes.
                 snapshot = Array(UnsafeRawBufferPointer(start: base, count: fullLength))
             }
@@ -77,6 +78,8 @@ private func checkHandOffs(
         #expect(call.count == n, "\(label) n=\(n): count was \(call.count)")
         #expect(call.base != nil, "\(label) n=\(n): base is nil")
         #expect(!call.isCallerBase, "\(label) n=\(n): caller's own buffer was handed over")
+        // The zeroed full-length buffer for an empty signature is checked in VerifySignatureInputTests.
+        guard n > 0 else { continue }
         guard let snap = call.snapshot else { Issue.record("\(label) n=\(n): no snapshot"); continue }
         #expect(snap.count == L)
         #expect(snap[0..<n].allSatisfy { $0 == fill }, "\(label) n=\(n): copied bytes differ")
