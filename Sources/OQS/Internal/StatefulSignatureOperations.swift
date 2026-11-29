@@ -230,7 +230,11 @@ enum StatefulSignatureVerifier {
         return Int(sig.pointee.length_public_key)
     }
 
-    static func verify(algorithm: String, message: Data, signature: Data, publicKey: Data) throws -> Bool {
+    /// `handOff` is a test seam. When set, it gets the exact buffer liboqs would get, and its result is the answer.
+    static func verify(
+        algorithm: String, message: Data, signature: Data, publicKey: Data,
+        handOff: ((UnsafeRawBufferPointer) -> Bool)? = nil
+    ) throws -> Bool {
         ensureInitialized()
         guard let sig = OQS_SIG_STFL_new(algorithm) else {
             throw OQSError.algorithmNotAvailable(algorithm)
@@ -245,14 +249,15 @@ enum StatefulSignatureVerifier {
         // Signature length is checked here, not left to liboqs: for some schemes
         // liboqs reads the signature before it checks the length.
         return withVerifiableSignature(signature, maxLength: Int(sig.pointee.length_signature)) { sigBuf in
+            if let handOff { return handOff(sigBuf) }
             #if OQS_SAFE_INTEROP
-            message.withUnsafeBytes { msg in
+            return message.withUnsafeBytes { msg in
                 publicKey.withUnsafeBytes { pk in
                     oqs_sig_stfl_verify_safe(sig, msg, sigBuf, pk) == OQS_SUCCESS
                 }
             }
             #else
-            message.withUnsafeBytes { msg in
+            return message.withUnsafeBytes { msg in
                 publicKey.withUnsafeBytes { pk in
                     OQS_SIG_STFL_verify(
                         sig,
