@@ -152,6 +152,26 @@ print(lms?.signatureLength ?? 0)   // 1296
 
 A name that is not enabled gives `nil` and `false`. The values come from the vendored liboqs, which is still pinned at 0.16.0.
 
+### Context strings
+
+ML-DSA and SLH-DSA (the pure and pre-hash types) can bind a signature to a context string. The other stateless families take no context.
+
+```swift
+let signingKey = try MLDSA44.PrivateKey()
+let context = Data("invoice-v1".utf8)
+let signature = try signingKey.signature(for: message, context: context)
+
+// The same context must be used to verify
+let valid = try signingKey.publicKey.isValidSignature(signature, for: message, context: context)
+```
+
+- A context is at most 255 bytes.
+- An empty context gives the same signature as `signature(for:)`. Verifying with an empty context gives the same result as `isValidSignature(_:for:)`.
+- `signature(for:context:)` throws `OQSError.contextNotSupported` when the algorithm takes no context and the context is not empty. It throws `OQSError.contextTooLong` for a context over 255 bytes, and `OQSError.invalidKeySize` for a secret key of the wrong length.
+- `isValidSignature(_:for:context:)` returns `false` for a context the algorithm cannot take or one over 255 bytes. It throws `OQSError.invalidKeySize` for a public key of the wrong length.
+- Stateful signatures (XMSS, XMSS^MT, LMS) have no context.
+- To check whether an algorithm takes a context, read `Registry.signatureDescription(named:)?.supportsContext`.
+
 ## Algorithms
 
 Every liboqs 0.16.0 algorithm has its own Swift type with a `PrivateKey` and `PublicKey`.
@@ -192,8 +212,10 @@ Every liboqs 0.16.0 algorithm has its own Swift type with a `PrivateKey` and `Pu
 XMSS, XMSS^MT, and LMS are *stateful* hash-based schemes: every signature consumes a one-time key index, and reusing an index breaks the scheme. They use a different API from the rest of the library:
 
 - `PrivateKey` is a reference type (a `final class`) that owns mutable key state and is intentionally **not** `Sendable`.
-- `signature(for:persistingTo:)` hands you a signature only after your persist closure durably stores the advanced key state. If the closure throws, you get no signature.
+- `signature(for:persistingTo:)` hands you a signature only after your persist closure durably stores the advanced key state. If the closure throws, you get `OQSError.persistenceFailed` and no signature.
 - Verification (`isValidSignature(_:for:)`) is stateless.
+- `totalSignatures` is `2^h - 1` for a tree of height `h` and does not drop. `remainingSignatures` drops by one per signature. If liboqs cannot read the key, both throw `OQSError.invalidKeySize`.
+- As in liboqs, one key makes `totalSignatures` + 1 signatures. The last is made when `remainingSignatures` already reads 0. For LMS it verifies, and the next sign throws `OQSError.keyExhausted`. For XMSS and XMSS^MT it does not verify, `remainingSignatures` wraps to `UInt64.max`, and the next sign throws `OQSError.signFailed`.
 
 ```swift
 import OQS
@@ -231,7 +253,7 @@ Three tiers:
 
 ```bash
 swift test --skip KATTests                          # functional: keygen + roundtrip per variant
-swift test --no-parallel --filter KATTests          # deterministic KAT digests (global RNG, serial)
+swift test --no-parallel --filter KATTests          # deterministic KAT digests, including ContextKATTests (global RNG, serial)
 OQS_PARITY=1 swift test --no-parallel --filter ParityTests   # full differential parity (~12 min)
 ```
 
