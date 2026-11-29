@@ -212,37 +212,36 @@ func sigVerify(algorithm: String, message: Data, signature: Data, context: Data,
         throw OQSError.invalidKeySize(expected: expectedPK, actual: publicKey.count)
     }
 
+    // Signature length is handled here, not left to liboqs: for some schemes
+    // liboqs reads the signature before it checks the length.
     // An empty Data can still have a base address, but liboqs wants NULL and length 0.
-    #if OQS_SAFE_INTEROP
-    let rc = message.withUnsafeBytes { msg in
-        signature.withUnsafeBytes { sigBuf in
+    return withVerifiableSignature(signature, maxLength: Int(sig.pointee.length_signature)) { sigBuf in
+        #if OQS_SAFE_INTEROP
+        let rc = message.withUnsafeBytes { msg in
             context.withUnsafeBytes { ctx in
                 publicKey.withUnsafeBytes { pk in
                     oqs_sig_verify_with_ctx_str_safe(sig, msg, sigBuf, context.isEmpty ? nil : ctx, pk)
                 }
             }
         }
-    }
-    #else
-    let rc = message.withUnsafeBytes { msg in
-        signature.withUnsafeBytes { sigBuf in
+        #else
+        let rc = message.withUnsafeBytes { msg in
             context.withUnsafeBytes { ctx in
                 publicKey.withUnsafeBytes { pk in
                     OQS_SIG_verify_with_ctx_str(sig,
                         msg.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         message.count,
                         sigBuf.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                        signature.count,
+                        sigBuf.count,
                         context.isEmpty ? nil : ctx.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         context.count,
                         pk.baseAddress?.assumingMemoryBound(to: UInt8.self))
                 }
             }
         }
+        #endif
+        return rc == OQS_SUCCESS
     }
-    #endif
-
-    return rc == OQS_SUCCESS
 }
 
 func sigExpectedKeyLengths(algorithm: String) throws -> (publicKey: Int, secretKey: Int, signature: Int) {
