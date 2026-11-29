@@ -378,6 +378,28 @@ import Foundation
         }
     }
 
+    // MARK: - Bad secret key
+
+    // The key has the right length, so only the return code of liboqs can fail the call.
+    // ML-KEM rejects it because the stored public key hash does not match.
+    @Test("Decapsulation with a bad secret key throws decapsulationFailed")
+    func decapsulationWithBadSecretKey() throws {
+        let privateKey = try MLKEM768.PrivateKey()
+        let sealed = try privateKey.publicKey.generateSharedSecret()
+
+        // The same ciphertext decapsulates with the real key.
+        let secret = try privateKey.decryptSharedSecret(sealed.ciphertext)
+        #expect(secret == sealed.sharedSecret)
+
+        let zeroKey = try MLKEM768.PrivateKey(
+            rawRepresentation: SecretBytes(copying: Data(count: 2400)),
+            publicKeyRepresentation: privateKey.publicKey.rawRepresentation
+        )
+        #expect(throws: OQSError.decapsulationFailed) {
+            _ = try zeroKey.decryptSharedSecret(sealed.ciphertext)
+        }
+    }
+
     // MARK: - Truncated ciphertext
 
     @Test("Truncated ciphertext is rejected")
