@@ -8,6 +8,8 @@ struct ParityAlgorithm: Sendable {
     let name: String
     let run: @Sendable () throws -> [(String, Data)]
     let typedLengths: @Sendable () throws -> TypedLengths
+    /// Uses the key, exports it, rebuilds it and uses the rebuilt key.
+    let secretFlow: @Sendable () throws -> SecretFlow
     /// For a signature scheme, one fresh key pair and a signature made through
     /// the public type, with a verifier that goes through the public type. A KEM has none.
     var signed: (@Sendable () throws -> SignedSample)? = nil

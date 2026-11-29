@@ -331,7 +331,7 @@ import Foundation
         let key = try MLKEM768.PrivateKey()
         #expect(throws: OQSError.self) {
             try MLKEM768.PrivateKey(
-                rawRepresentation: Data([0x00]),
+                rawRepresentation: SecretBytes(copying: Data([0x00])),
                 publicKeyRepresentation: key.publicKey.rawRepresentation
             )
         }
@@ -361,7 +361,7 @@ import Foundation
     func privateKeyImportEmptySecret() throws {
         #expect(throws: OQSError.self) {
             try MLKEM768.PrivateKey(
-                rawRepresentation: Data(),
+                rawRepresentation: SecretBytes(copying: Data()),
                 publicKeyRepresentation: Data()
             )
         }
@@ -375,6 +375,28 @@ import Foundation
         // ML-KEM-512 public key size != ML-KEM-768 expected size
         #expect(throws: OQSError.self) {
             try MLKEM768.PublicKey(rawRepresentation: key512.publicKey.rawRepresentation)
+        }
+    }
+
+    // MARK: - Bad secret key
+
+    // The key has the right length, so only the return code of liboqs can fail the call.
+    // ML-KEM rejects it because the stored public key hash does not match.
+    @Test("Decapsulation with a bad secret key throws decapsulationFailed")
+    func decapsulationWithBadSecretKey() throws {
+        let privateKey = try MLKEM768.PrivateKey()
+        let sealed = try privateKey.publicKey.generateSharedSecret()
+
+        // The same ciphertext decapsulates with the real key.
+        let secret = try privateKey.decryptSharedSecret(sealed.ciphertext)
+        #expect(secret == sealed.sharedSecret)
+
+        let zeroKey = try MLKEM768.PrivateKey(
+            rawRepresentation: SecretBytes(copying: Data(count: 2400)),
+            publicKeyRepresentation: privateKey.publicKey.rawRepresentation
+        )
+        #expect(throws: OQSError.decapsulationFailed) {
+            _ = try zeroKey.decryptSharedSecret(sealed.ciphertext)
         }
     }
 
@@ -405,7 +427,7 @@ import Foundation
     @Test("FrodoKEM-640-AES rejects wrong-size key import")
     func frodo640AESInvalidSize() {
         #expect(throws: OQSError.self) {
-            try FrodoKEM640AES.PrivateKey(rawRepresentation: Data([0x00]),
+            try FrodoKEM640AES.PrivateKey(rawRepresentation: SecretBytes(copying: Data([0x00])),
                                           publicKeyRepresentation: Data([0x00]))
         }
         #expect(throws: OQSError.self) {
