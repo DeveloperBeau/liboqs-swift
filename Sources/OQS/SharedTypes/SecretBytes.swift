@@ -37,15 +37,6 @@ public final class SecretBytes: @unchecked Sendable, ContiguousBytes, Equatable,
         self.memory = memory
     }
 
-    /// Copies `bytes` into new storage.
-    convenience init(copying bytes: UnsafeRawBufferPointer, memory: any SecretMemoryManaging) {
-        self.init(memory: memory, count: bytes.count) { destination in
-            if let source = bytes.baseAddress, bytes.count > 0 {
-                destination.baseAddress?.copyMemory(from: source, byteCount: bytes.count)
-            }
-        }
-    }
-
     deinit {
         Self.release(storage, through: memory)
     }
