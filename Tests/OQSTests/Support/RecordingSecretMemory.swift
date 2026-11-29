@@ -1,11 +1,12 @@
 import Foundation
 @testable import OQS
 
-/// A double of the secret memory seam. It wipes through liboqs, then records
-/// the bytes it saw. Equality can be forced to a fixed answer.
+/// A double of the secret memory seam. It records the bytes it is given, wipes
+/// them through liboqs, then records them again. Equality can be forced to a fixed answer.
 final class RecordingSecretMemory: SecretMemoryManaging, @unchecked Sendable {
     private let lock = NSLock()
     private var wiped: [[UInt8]] = []
+    private var unwiped: [[UInt8]] = []
     private var compares = 0
     private let real = LiboqsSecretMemory()
     private let forcedEquality: Bool?
@@ -16,13 +17,19 @@ final class RecordingSecretMemory: SecretMemoryManaging, @unchecked Sendable {
 
     /// The buffers seen by `wipe`, as they were after the real wipe.
     var wipes: [[UInt8]] { lock.withLock { wiped } }
+    /// The buffers seen by `wipe`, as they were before the real wipe.
+    var wipesBefore: [[UInt8]] { lock.withLock { unwiped } }
     /// The number of calls to `areEqual`.
     var compareCount: Int { lock.withLock { compares } }
 
     func wipe(_ bytes: UnsafeMutableRawBufferPointer) {
+        let given = Array(bytes)
         real.wipe(bytes)
         let seen = Array(bytes)
-        lock.withLock { wiped.append(seen) }
+        lock.withLock {
+            unwiped.append(given)
+            wiped.append(seen)
+        }
     }
 
     func areEqual(_ lhs: UnsafeRawBufferPointer, _ rhs: UnsafeRawBufferPointer) -> Bool {

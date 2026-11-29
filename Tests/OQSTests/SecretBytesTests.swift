@@ -47,6 +47,37 @@ import Foundation
         #expect(memory.wipes.first?.allSatisfy { $0 == 0 } == true)
     }
 
+    @Test("The wipe sees the stored bytes on release")
+    func wipeSeesStoredBytesOnRelease() {
+        let memory = RecordingSecretMemory()
+        var secret: SecretBytes? = .make(Self.pattern, memory: memory)
+        #expect(secret?.count == 48)
+        secret = nil
+        #expect(memory.wipesBefore.count == 1)
+        #expect(memory.wipes.count == 1)
+        let sawStored = memory.wipesBefore.first == (1...48).map { UInt8($0) }
+        #expect(sawStored, "the wipe was not given the stored bytes")
+        let leftZero = memory.wipes.first == [UInt8](repeating: 0, count: 48)
+        #expect(leftZero, "the wipe did not leave 48 zero bytes")
+    }
+
+    @Test("The wipe sees the stored bytes after a failed fill")
+    func wipeSeesStoredBytesAfterFailedFill() {
+        let memory = RecordingSecretMemory()
+        #expect(throws: FillFailure()) {
+            _ = try SecretBytes(memory: memory, count: 32) { target in
+                for index in 0..<target.count { target[index] = 0xA5 }
+                throw FillFailure()
+            }
+        }
+        #expect(memory.wipesBefore.count == 1)
+        #expect(memory.wipes.count == 1)
+        let sawFilled = memory.wipesBefore.first == [UInt8](repeating: 0xA5, count: 32)
+        #expect(sawFilled, "the wipe was not given the filled bytes")
+        let leftZero = memory.wipes.first == [UInt8](repeating: 0, count: 32)
+        #expect(leftZero, "the wipe did not leave 32 zero bytes")
+    }
+
     @Test("Zero-length secret bytes are valid, empty and equal to each other")
     func zeroLength() throws {
         let memory = RecordingSecretMemory()
