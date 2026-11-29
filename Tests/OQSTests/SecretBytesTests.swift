@@ -269,6 +269,28 @@ import Foundation
         #expect(a != SharedSecret(rawRepresentation: SecretBytes(copying: Data(Self.pattern.dropLast()))))
     }
 
+    @Test("A shared secret compares through the memory seam of the left operand")
+    func sharedSecretUsesTheSeam() {
+        func shared(_ bytes: [UInt8], _ memory: RecordingSecretMemory) -> SharedSecret {
+            SharedSecret(rawRepresentation: .make(bytes, memory: memory))
+        }
+
+        // The right side answers the opposite, so asking it would change the result.
+        let yes = RecordingSecretMemory(forcedEquality: true)
+        let yesRight = RecordingSecretMemory(forcedEquality: false)
+        let differentAreEqual = shared([1, 2, 3], yes) == shared([9, 9, 9], yesRight)
+        #expect(differentAreEqual, "the answer of the seam was ignored")
+        #expect(yes.compareCount == 1)
+        #expect(yesRight.compareCount == 0)
+
+        let no = RecordingSecretMemory(forcedEquality: false)
+        let noRight = RecordingSecretMemory(forcedEquality: true)
+        let identicalAreEqual = shared([1, 2, 3], no) == shared([1, 2, 3], noRight)
+        #expect(!identicalAreEqual, "the answer of the seam was ignored")
+        #expect(no.compareCount == 1)
+        #expect(noRight.compareCount == 0)
+    }
+
     // MARK: - Concurrency
 
     // Plain threads, not the cooperative pool: other suites block the pool's few
