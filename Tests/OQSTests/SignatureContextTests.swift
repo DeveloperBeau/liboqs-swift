@@ -65,7 +65,7 @@ private let context = Data("ctx".utf8)
             // An empty secret key fails the length check only after the support check passes, so no key is generated.
             let accepted: Bool
             do {
-                _ = try sigSign(algorithm: name, message: message, context: context, secretKey: Data())
+                _ = try sigSign(algorithm: name, message: message, context: context, secretKey: SecretBytes(copying: Data()))
                 accepted = true
             } catch OQSError.contextNotSupported {
                 accepted = false
@@ -230,16 +230,16 @@ private let context = Data("ctx".utf8)
     @Test("Signing with a secret key of the wrong length throws invalidKeySize with both sizes")
     func signWithWrongSecretKeyLengthThrows() {
         #expect(throws: OQSError.invalidKeySize(expected: 2560, actual: 2559)) {
-            _ = try sigSign(algorithm: "ML-DSA-44", message: message, context: context, secretKey: Data(count: 2559))
+            _ = try sigSign(algorithm: "ML-DSA-44", message: message, context: context, secretKey: SecretBytes(copying: Data(count: 2559)))
         }
         #expect(throws: OQSError.invalidKeySize(expected: 1281, actual: 1280)) {
-            _ = try sigSign(algorithm: "Falcon-512", message: message, context: Data(), secretKey: Data(count: 1280))
+            _ = try sigSign(algorithm: "Falcon-512", message: message, context: Data(), secretKey: SecretBytes(copying: Data(count: 1280)))
         }
     }
 
     @Test("Sign checks run in the order support, key length, context length")
     func signCheckOrder() {
-        let shortKey = Data(count: 10)
+        let shortKey = SecretBytes(copying: Data(count: 10))
         // No support and a short key: support is reported first.
         #expect(throws: OQSError.contextNotSupported) {
             _ = try sigSign(algorithm: "Falcon-512", message: message, context: context, secretKey: shortKey)
@@ -250,14 +250,14 @@ private let context = Data("ctx".utf8)
         }
         // Valid key and context too long: the length is reported.
         #expect(throws: OQSError.contextTooLong) {
-            _ = try sigSign(algorithm: "ML-DSA-44", message: message, context: Data(count: 256), secretKey: Data(count: 2560))
+            _ = try sigSign(algorithm: "ML-DSA-44", message: message, context: Data(count: 256), secretKey: SecretBytes(copying: Data(count: 2560)))
         }
     }
 
     @Test("An unknown algorithm throws algorithmNotAvailable on context sign and verify")
     func unknownAlgorithmThrowsOnContextCalls() {
         #expect(throws: OQSError.algorithmNotAvailable("nope")) {
-            _ = try sigSign(algorithm: "nope", message: message, context: context, secretKey: Data())
+            _ = try sigSign(algorithm: "nope", message: message, context: context, secretKey: SecretBytes(copying: Data()))
         }
         #expect(throws: OQSError.algorithmNotAvailable("nope")) {
             _ = try sigVerify(algorithm: "nope", message: message, signature: Data(), context: context, publicKey: Data())

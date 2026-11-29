@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import OQS
 
 /// The public verify methods of a stateless signature `PublicKey`, plain and with a context.
 protocol ContextSigPublicKey: Sendable {
@@ -12,7 +13,7 @@ protocol ContextSigPublicKey: Sendable {
 protocol ContextSigPrivateKey: Sendable {
     associatedtype Public: ContextSigPublicKey
     var publicKey: Public { get }
-    var rawRepresentation: Data { get }
+    var rawRepresentation: SecretBytes { get }
     func signature(for data: Data) throws -> Data
     func signature(for data: Data, context: Data) throws -> Data
 }
