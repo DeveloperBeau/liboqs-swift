@@ -75,7 +75,11 @@ func sigSign(algorithm: String, message: Data, secretKey: SecretBytes) throws ->
     return signature
 }
 
-func sigVerify(algorithm: String, message: Data, signature: Data, publicKey: Data) throws -> Bool {
+/// `handOff` is a test seam. When set, it gets the exact buffer liboqs would get, and its result is the answer.
+func sigVerify(
+    algorithm: String, message: Data, signature: Data, publicKey: Data,
+    handOff: ((UnsafeRawBufferPointer) -> Bool)? = nil
+) throws -> Bool {
     ensureInitialized()
 
     guard let sig = OQS_SIG_new(algorithm) else {
@@ -88,30 +92,31 @@ func sigVerify(algorithm: String, message: Data, signature: Data, publicKey: Dat
         throw OQSError.invalidKeySize(expected: expectedPK, actual: publicKey.count)
     }
 
-    #if OQS_SAFE_INTEROP
-    let rc = message.withUnsafeBytes { msg in
-        signature.withUnsafeBytes { sigBuf in
+    // Signature length is checked here, not left to liboqs: for some schemes
+    // liboqs reads the signature before it checks the length.
+    let ok = withVerifiableSignature(signature, maxLength: Int(sig.pointee.length_signature)) { sigBuf in
+        if let handOff { return handOff(sigBuf) }
+        #if OQS_SAFE_INTEROP
+        return message.withUnsafeBytes { msg in
             publicKey.withUnsafeBytes { pk in
-                oqs_sig_verify_safe(sig, msg, sigBuf, pk)
+                oqs_sig_verify_safe(sig, msg, sigBuf, pk) == OQS_SUCCESS
             }
         }
-    }
-    #else
-    let rc = message.withUnsafeBytes { msg in
-        signature.withUnsafeBytes { sigBuf in
+        #else
+        return message.withUnsafeBytes { msg in
             publicKey.withUnsafeBytes { pk in
                 OQS_SIG_verify(sig,
                     msg.baseAddress?.assumingMemoryBound(to: UInt8.self),
                     message.count,
                     sigBuf.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                    signature.count,
-                    pk.baseAddress?.assumingMemoryBound(to: UInt8.self))
+                    sigBuf.count,
+                    pk.baseAddress?.assumingMemoryBound(to: UInt8.self)) == OQS_SUCCESS
             }
         }
+        #endif
     }
-    #endif
 
-    return rc == OQS_SUCCESS
+    return ok
 }
 
 /// The longest context string, in bytes, that liboqs accepts.
@@ -195,7 +200,11 @@ func sigSign(algorithm: String, message: Data, context: Data, secretKey: SecretB
     return signature
 }
 
-func sigVerify(algorithm: String, message: Data, signature: Data, context: Data, publicKey: Data) throws -> Bool {
+/// `handOff` is a test seam. When set, it gets the exact buffer liboqs would get, and its result is the answer.
+func sigVerify(
+    algorithm: String, message: Data, signature: Data, context: Data, publicKey: Data,
+    handOff: ((UnsafeRawBufferPointer) -> Bool)? = nil
+) throws -> Bool {
     ensureInitialized()
 
     guard let sig = OQS_SIG_new(algorithm) else {
@@ -208,37 +217,37 @@ func sigVerify(algorithm: String, message: Data, signature: Data, context: Data,
         throw OQSError.invalidKeySize(expected: expectedPK, actual: publicKey.count)
     }
 
+    // Signature length is handled here, not left to liboqs: for some schemes
+    // liboqs reads the signature before it checks the length.
     // An empty Data can still have a base address, but liboqs wants NULL and length 0.
-    #if OQS_SAFE_INTEROP
-    let rc = message.withUnsafeBytes { msg in
-        signature.withUnsafeBytes { sigBuf in
+    return withVerifiableSignature(signature, maxLength: Int(sig.pointee.length_signature)) { sigBuf in
+        if let handOff { return handOff(sigBuf) }
+        #if OQS_SAFE_INTEROP
+        let rc = message.withUnsafeBytes { msg in
             context.withUnsafeBytes { ctx in
                 publicKey.withUnsafeBytes { pk in
                     oqs_sig_verify_with_ctx_str_safe(sig, msg, sigBuf, context.isEmpty ? nil : ctx, pk)
                 }
             }
         }
-    }
-    #else
-    let rc = message.withUnsafeBytes { msg in
-        signature.withUnsafeBytes { sigBuf in
+        #else
+        let rc = message.withUnsafeBytes { msg in
             context.withUnsafeBytes { ctx in
                 publicKey.withUnsafeBytes { pk in
                     OQS_SIG_verify_with_ctx_str(sig,
                         msg.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         message.count,
                         sigBuf.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                        signature.count,
+                        sigBuf.count,
                         context.isEmpty ? nil : ctx.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         context.count,
                         pk.baseAddress?.assumingMemoryBound(to: UInt8.self))
                 }
             }
         }
+        #endif
+        return rc == OQS_SUCCESS
     }
-    #endif
-
-    return rc == OQS_SUCCESS
 }
 
 func sigExpectedKeyLengths(algorithm: String) throws -> (publicKey: Int, secretKey: Int, signature: Int) {

@@ -46,7 +46,15 @@ enum ParityRegistry {
             let sg = try key.signature(for: message)
             return [("pk", key.publicKey.rawRepresentation), ("sk", key.rawRepresentation.makeData()), ("sig", sg)]
         }, typedLengths: typedLengths,
-        secretFlow: { try SecretFlow.signature(make, rebuild: rebuild) })
+        secretFlow: { try SecretFlow.signature(make, rebuild: rebuild) },
+        signed: {
+            let key = try make()
+            let pub = key.publicKey
+            return SignedSample(
+                message: message, publicKey: pub.rawRepresentation,
+                signature: try key.signature(for: message),
+                verify: { try pub.isValidSignature($0, for: message) })
+        })
     }
 
     private static func sig<K: ParityImportableSigPrivateKey>(

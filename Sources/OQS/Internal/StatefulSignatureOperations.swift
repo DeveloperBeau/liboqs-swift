@@ -230,7 +230,11 @@ enum StatefulSignatureVerifier {
         return Int(sig.pointee.length_public_key)
     }
 
-    static func verify(algorithm: String, message: Data, signature: Data, publicKey: Data) throws -> Bool {
+    /// `handOff` is a test seam. When set, it gets the exact buffer liboqs would get, and its result is the answer.
+    static func verify(
+        algorithm: String, message: Data, signature: Data, publicKey: Data,
+        handOff: ((UnsafeRawBufferPointer) -> Bool)? = nil
+    ) throws -> Bool {
         ensureInitialized()
         guard let sig = OQS_SIG_STFL_new(algorithm) else {
             throw OQSError.algorithmNotAvailable(algorithm)
@@ -242,29 +246,29 @@ enum StatefulSignatureVerifier {
             throw OQSError.invalidKeySize(expected: expectedPK, actual: publicKey.count)
         }
 
-        #if OQS_SAFE_INTEROP
-        let rc = message.withUnsafeBytes { msg in
-            signature.withUnsafeBytes { sigBuf in
+        // Signature length is checked here, not left to liboqs: for some schemes
+        // liboqs reads the signature before it checks the length.
+        return withVerifiableSignature(signature, maxLength: Int(sig.pointee.length_signature)) { sigBuf in
+            if let handOff { return handOff(sigBuf) }
+            #if OQS_SAFE_INTEROP
+            return message.withUnsafeBytes { msg in
                 publicKey.withUnsafeBytes { pk in
-                    oqs_sig_stfl_verify_safe(sig, msg, sigBuf, pk)
+                    oqs_sig_stfl_verify_safe(sig, msg, sigBuf, pk) == OQS_SUCCESS
                 }
             }
-        }
-        #else
-        let rc = message.withUnsafeBytes { msg in
-            signature.withUnsafeBytes { sigBuf in
+            #else
+            return message.withUnsafeBytes { msg in
                 publicKey.withUnsafeBytes { pk in
                     OQS_SIG_STFL_verify(
                         sig,
                         msg.baseAddress?.assumingMemoryBound(to: UInt8.self),
                         message.count,
                         sigBuf.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                        signature.count,
-                        pk.baseAddress?.assumingMemoryBound(to: UInt8.self))
+                        sigBuf.count,
+                        pk.baseAddress?.assumingMemoryBound(to: UInt8.self)) == OQS_SUCCESS
                 }
             }
+            #endif
         }
-        #endif
-        return rc == OQS_SUCCESS
     }
 }
