@@ -246,7 +246,27 @@ import Foundation
         #expect(secretBytes == nil, "the shared secret kept its secret bytes alive")
     }
 
-    @Test("A failed key import leaves nothing alive and a signature private key releases its storage too")
+    @Test("A failed signature private key import wipes its secret bytes once and keeps nothing alive")
+    func failedImportReleasesStorage() throws {
+        let memory = RecordingSecretMemory()
+        weak var keyBytes: SecretBytes?
+        do {
+            // One byte short of an ML-DSA-44 secret key. The public key length is right.
+            let short = SecretBytes.make([UInt8](repeating: 0xA5, count: 2559), memory: memory)
+            keyBytes = short
+            #expect(throws: OQSError.invalidKeySize(expected: 2560, actual: 2559)) {
+                _ = try MLDSA44.PrivateKey(rawRepresentation: short, publicKeyRepresentation: Data(count: 1312))
+            }
+            #expect(memory.wipes.isEmpty, "wiped while the caller still holds the bytes")
+        }
+        #expect(keyBytes == nil, "the failed import kept the secret bytes alive")
+        #expect(memory.wipes.count == 1)
+        #expect(memory.wipes.first?.count == 2559)
+        let leftZero = memory.wipes.first?.allSatisfy { $0 == 0 } == true
+        #expect(leftZero, "the wiped bytes still hold secret data")
+    }
+
+    @Test("A signature private key releases its secret bytes when it goes away")
     func signatureKeyReleasesStorage() throws {
         weak var keyBytes: SecretBytes?
         do {
